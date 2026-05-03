@@ -1,5 +1,5 @@
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils.html import format_html
@@ -16,6 +16,17 @@ class ArticleForm(forms.ModelForm):
         model = Article
         fields = '__all__'
 
+    def clean_status(self):
+        status = self.cleaned_data.get('status')
+        if self.instance.pk:
+            old_status = self.instance.status
+            if old_status == 'p' and status == 's':
+                raise forms.ValidationError(
+                    _('Cannot change directly from Published to Scheduled. '
+                      'Please change to Draft first.')
+                )
+        return status
+
 
 def makr_article_publish(modeladmin, request, queryset):
     queryset.update(status='p')
@@ -23,6 +34,18 @@ def makr_article_publish(modeladmin, request, queryset):
 
 def draft_article(modeladmin, request, queryset):
     queryset.update(status='d')
+
+
+def schedule_article(modeladmin, request, queryset):
+    published_count = queryset.filter(status='p').count()
+    if published_count > 0:
+        messages.error(
+            request,
+            _('Cannot set Published articles directly to Scheduled. '
+              'Please change them to Draft first.')
+        )
+        return
+    queryset.update(status='s')
 
 
 def close_article_commentstatus(modeladmin, request, queryset):
@@ -35,6 +58,7 @@ def open_article_commentstatus(modeladmin, request, queryset):
 
 makr_article_publish.short_description = _('Publish selected articles')
 draft_article.short_description = _('Draft selected articles')
+schedule_article.short_description = _('Schedule selected articles')
 close_article_commentstatus.short_description = _('Close article comments')
 open_article_commentstatus.short_description = _('Open article comments')
 
@@ -62,6 +86,7 @@ class ArticlelAdmin(admin.ModelAdmin):
     actions = [
         makr_article_publish,
         draft_article,
+        schedule_article,
         close_article_commentstatus,
         open_article_commentstatus]
     raw_id_fields = ('author', 'category',)

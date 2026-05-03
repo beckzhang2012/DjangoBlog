@@ -63,6 +63,7 @@ class Article(BaseModel):
     STATUS_CHOICES = (
         ('d', _('Draft')),
         ('p', _('Published')),
+        ('s', _('Scheduled')),
     )
     COMMENT_STATUS = (
         ('o', _('Open')),
@@ -133,6 +134,13 @@ class Article(BaseModel):
         return names
 
     def save(self, *args, **kwargs):
+        if self.pk:
+            old_article = Article.objects.get(pk=self.pk)
+            if old_article.status == 'p' and self.status == 's':
+                raise ValidationError(
+                    _('Cannot change directly from Published to Scheduled. '
+                      'Please change to Draft first.')
+                )
         super().save(*args, **kwargs)
 
     def viewed(self):
