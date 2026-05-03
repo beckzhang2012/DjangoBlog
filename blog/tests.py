@@ -230,3 +230,102 @@ class ArticleTest(TestCase):
         call_command("clear_cache")
         call_command("sync_user_avatar")
         call_command("build_search_words")
+
+
+class ScheduledArticleTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        
+        self.author = BlogUser.objects.create_superuser(
+            email="author@test.com",
+            username="testauthor",
+            password="testpass123"
+        )
+        
+        self.other_user = BlogUser.objects.create_superuser(
+            email="other@test.com",
+            username="otheruser",
+            password="testpass123"
+        )
+        
+        self.category = Category.objects.create(name="TestCategory")
+        
+    def create_article(self, status, pub_time=None):
+        article = Article()
+        article.title = "Scheduled Test Article - {}".format(timezone.now())
+        article.body = "Test content"
+        article.author = self.author
+        article.category = self.category
+        article.type = 'a'
+        article.status = status
+        if pub_time:
+            article.pub_time = pub_time
+        article.save()
+        return article
+    
+    def test_anonymous_user_cannot_see_scheduled_article(self):
+        article = self.create_article(status='s')
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 404)
+    
+    def test_other_user_cannot_see_scheduled_article(self):
+        article = self.create_article(status='s')
+        self.client.login(username='otheruser', password='testpass123')
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 404)
+    
+    def test_author_can_see_scheduled_article(self):
+        article = self.create_article(status='s')
+        self.client.login(username='testauthor', password='testpass123')
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Scheduled - Not Published')
+    
+    def test_superuser_can_see_others_scheduled_article(self):
+        article = self.create_article(status='s')
+        other_superuser = BlogUser.objects.create_superuser(
+            email="admin2@test.com",
+            username="admin2",
+            password="testpass123"
+        )
+        self.client.login(username='admin2', password='testpass123')
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+    
+    def test_publish_scheduled_command_only_publishes_due_articles(self):
+        past_time = timezone.now() - timezone.timedelta(hours=1)
+        future_time = timezone.now() + timezone.timedelta(hours=1)
+        
+        due_article = self.create_article(status='s', pub_time=past_time)
+        future_article = self.create_article(status='s', pub_time=future_time)
+        
+        self.assertEqual(Article.objects.filter(status='s').count(), 2)
+        
+        call_command('publish_scheduled')
+        
+        due_article.refresh_from_db()
+        future_article.refresh_from_db()
+        
+        self.assertEqual(due_article.status, 'p')
+        self.assertEqual(future_article.status, 's')
+        self.assertEqual(Article.objects.filter(status='s').count(), 1)
+    
+    def test_draft_article_visibility(self):
+        article = self.create_article(status='d')
+        
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 404)
+        
+        self.client.login(username='testauthor', password='testpass123')
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+    
+    def test_published_article_visible_to_all(self):
+        article = self.create_article(status='p')
+        
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+        
+        self.client.login(username='otheruser', password='testpass123')
+        response = self.client.get(article.get_absolute_url())
+        self.assertEqual(response.status_code, 200)

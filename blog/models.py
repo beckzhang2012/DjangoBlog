@@ -63,6 +63,7 @@ class Article(BaseModel):
     STATUS_CHOICES = (
         ('d', _('Draft')),
         ('p', _('Published')),
+        ('s', _('Scheduled')),
     )
     COMMENT_STATUS = (
         ('o', _('Open')),
