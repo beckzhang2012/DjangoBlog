@@ -4,7 +4,7 @@ import uuid
 
 from django.conf import settings
 from django.core.paginator import Paginator
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404
 from django.shortcuts import render
 from django.templatetags.static import static
@@ -113,6 +113,16 @@ class ArticleDetailView(DetailView):
     model = Article
     pk_url_kwarg = 'article_id'
     context_object_name = "article"
+
+    def get_object(self, queryset=None):
+        obj = super(ArticleDetailView, self).get_object(queryset)
+        user = self.request.user
+        if obj.status != 'p':
+            if not user.is_authenticated:
+                raise Http404()
+            if obj.author != user and not user.is_superuser:
+                raise Http404()
+        return obj
 
     def get_context_data(self, **kwargs):
         comment_form = CommentForm()
